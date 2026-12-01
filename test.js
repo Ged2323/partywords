@@ -92,6 +92,19 @@ for (const bad of [null, 'ok', {}, { ...ok, phase: 'x' }, { ...ok, turn: 9 },
   assert(!Game.validView(bad), `accepted ${JSON.stringify(bad)}`);
 }
 
+// Turn length: 30 seconds unless chosen, and the TV accepts the longest turn.
+for (const secs of Game.TURN_CHOICES) {
+  const g = Game.newGame(['a', 'b']);
+  Game.startTurn(g, words, 0, secs * 1000);
+  assert.strictEqual(Game.timeLeft(g, 0), secs * 1000);
+  assert(Game.validView(Game.tvView(g, 0)), `TV accepts ${secs}s`);
+  Game.tick(g, secs * 1000 - 1);
+  assert.strictEqual(g.phase, 'play');
+  Game.tick(g, secs * 1000);
+  assert.strictEqual(g.phase, 'review');
+}
+assert(!Game.validView({ ...ok, left: 60001 }));
+
 // Release check: sw.js VERSION must be the fingerprint of the files it caches.
 const fs = require('fs');
 const crypto = require('crypto');

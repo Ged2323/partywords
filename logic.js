@@ -1,6 +1,8 @@
 // Game rules. No DOM here, so `node test.js` can exercise everything.
 const Game = (() => {
   const TURN_MS = 30000;
+  const TURN_CHOICES = [30, 45, 60]; // seconds
+  const MAX_TURN_MS = 1000 * Math.max(...TURN_CHOICES);
   const FINISH = 30;
   const CATEGORIES = ['Animals', 'Food', 'Places', 'Objects', 'Actions', 'Jobs'];
 
@@ -56,12 +58,12 @@ const Game = (() => {
     return s.decks[cat].pop();
   }
 
-  function startTurn(s, words, now) {
+  function startTurn(s, words, now, ms = TURN_MS) {
     if (s.phase !== 'pass') return;
     s.phase = 'play';
     s.words = [];
     s.skips = 1;
-    s.endsAt = now + TURN_MS;
+    s.endsAt = now + ms;
     s.current = draw(s, words);
   }
 
@@ -142,12 +144,12 @@ const Game = (() => {
       && v.teams.every((t) => t && typeof t.name === 'string' && t.name.length <= 20
         && Number.isInteger(t.pos) && t.pos >= 0 && t.pos <= FINISH)
       && (v.phase === 'setup' || Boolean(v.teams[v.turn]))
-      && Number.isFinite(v.left) && v.left >= 0 && v.left <= TURN_MS
+      && Number.isFinite(v.left) && v.left >= 0 && v.left <= MAX_TURN_MS
       && Number.isInteger(v.got) && v.got >= 0;
   }
 
   return {
-    TURN_MS, FINISH, CATEGORIES, categoryAt, newGame, startTurn, timeLeft,
+    TURN_MS, TURN_CHOICES, FINISH, CATEGORIES, categoryAt, newGame, startTurn, timeLeft,
     tick, answer, pause, resume, toggle, score, confirmTurn, updateDecks,
     tvView, validView,
   };

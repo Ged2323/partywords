@@ -8,6 +8,10 @@
   let decks = {};
   let names = ['', ''];
   let known; // word list the save was made with
+  let seconds = 30; // turn length
+  let sound = true;
+  let audio = null;
+  let lastBeep = 0;
   let timer = 0;
   let wakeLock = null;
   const SAVE_V = 1; // changing the save format? bump this AND upgrade older saves in load()
@@ -39,6 +43,8 @@
         state = saved.game;
         names = saved.names || names;
         known = saved.known;
+        if (Game.TURN_CHOICES.includes(saved.seconds)) seconds = saved.seconds;
+        sound = saved.sound !== false;
       }
     } catch { /* unreadable save or storage blocked: start fresh */ }
     Game.updateDecks(decks, words, known);
@@ -51,7 +57,7 @@
     if (newerSave) return;
     try {
       const game = state && { ...state, decks: {} };
-      localStorage.setItem(KEY, JSON.stringify({ v: SAVE_V, decks, names, game, known: words }));
+      localStorage.setItem(KEY, JSON.stringify({ v: SAVE_V, decks, names, game, known: words, seconds, sound }));
     } catch { /* storage blocked or full: game still runs */ }
   }
 
@@ -120,6 +126,42 @@
     }, 'quiet');
     return b;
   }
+
+  // ---- Beeps: made on the phone, so they work offline ----
+
+  // Browsers only allow sound after a tap, so every button that starts the clock calls this.
+  function unlockAudio() {
+    try {
+      const Context = window.AudioContext || window.webkitAudioContext;
+      if (!audio && Context) audio = new Context();
+      if (audio && audio.state !== 'running') audio.resume();
+    } catch { /* no sound on this device: the game still runs */ }
+  }
+
+  function beep(freq, length) {
+    if (!sound || !audio) return;
+    const tone = audio.createOscillator();
+    tone.type = 'square';
+    tone.frequency.value = freq;
+    tone.connect(audio.destination);
+    tone.start();
+    tone.stop(audio.currentTime + length);
+  }
+
+  // Turn length and sound, on both screens that come before a turn.
+  const options = () => [
+    el('p', {}, 'Turn length'),
+    el('div', { class: 'row' }, ...Game.TURN_CHOICES.map((n) => {
+      const b = button(`${n} sec`, () => act(() => { seconds = n; }), n === seconds ? 'go' : 'quiet');
+      b.ariaPressed = String(n === seconds);
+      return b;
+    })),
+    button(sound ? '🔔 Beeps on (tap to turn off)' : '🔕 Beeps off (tap to turn on)', () => {
+      unlockAudio();
+      act(() => { sound = !sound; });
+      beep(880, 0.15); // lets players check the volume
+    }, 'quiet'),
+  ];
 
   // ---- Game phone: sending to a TV ----
 
@@ -260,6 +302,7 @@
       el('div', { class: 'row' },
         names.length < 4 ? button('+ Add team', () => act(() => names.push('')), 'quiet') : null,
         names.length > 2 ? button('− Remove team', () => act(() => names.pop()), 'quiet') : null),
+      ...options(),
       button('Start game', () => act(() => { state = Game.newGame(names, decks); }), 'big go'),
       tvPanel(),
       el('p', {}, 'On the laptop or tablet plugged into the TV:'),
@@ -273,8 +316,12 @@
       el('h2', {}, 'Pass the phone to'),
       el('h1', {}, token(state.turn), ` ${team.name}`),
       catPill(Game.categoryAt(team.pos)),
-      el('p', {}, 'Only the describer looks at the screen. 30 seconds.'),
-      button('Start turn', () => act(() => Game.startTurn(state, words, Date.now())), 'big go'),
+      el('p', {}, `Only the describer looks at the screen. ${seconds} seconds.`),
+      button('Start turn', () => {
+        unlockAudio();
+        act(() => Game.startTurn(state, words, Date.now(), seconds * 1000));
+      }, 'big go'),
+      ...options(),
       tvPanel(),
       board(),
       legend(),
@@ -301,7 +348,10 @@
     return [
       el('h1', {}, 'Paused'),
       el('p', {}, `${Math.ceil(state.remaining / 1000)} seconds left. Word is hidden.`),
-      button('Resume', () => act(() => Game.resume(state, Date.now())), 'big go'),
+      button('Resume', () => {
+        unlockAudio();
+        act(() => Game.resume(state, Date.now()));
+      }, 'big go'),
       endButton(),
     ];
   }
@@ -374,12 +424,13 @@
     const node = document.getElementById('timer');
     node.textContent = secs;
     node.classList.toggle('low', secs <= 5);
+    if (secs > 0 && secs <= 5 && secs !== lastBeep) beep(880, 0.12);
+    lastBeep = secs;
   }
 
   function onTick() {
     Game.tick(state, Date.now());
     if (state.phase === 'play') return showTime();
-    if (navigator.vibrate) navigator.vibrate(500);
     save();
     render();
   }
@@ -410,6 +461,11 @@
     }
     app.replaceChildren(...kids);
     const word = state && state.current;
+    // Time ran out, however we got here.
+    if (lastScreen === 'play' && screen === 'review') {
+      beep(330, 0.8);
+      if (navigator.vibrate) navigator.vibrate(500);
+    }
     if (screen !== lastScreen) {
       window.scrollTo(0, 0);
       blockTaps(screen === 'review' ? 1000 : 500);
