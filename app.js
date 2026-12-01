@@ -134,14 +134,16 @@
   // Browsers only allow sound after a tap, so every button that starts the clock calls this.
   function unlockAudio() {
     try {
+      // iPhone: play like a video does, even in silent mode (iOS 17 and later).
+      if (navigator.audioSession) navigator.audioSession.type = 'playback';
       const Context = window.AudioContext || window.webkitAudioContext;
       if (!audio && Context) audio = new Context();
       if (audio && audio.state !== 'running') audio.resume();
     } catch { /* no sound on this device: the game still runs */ }
   }
 
-  function beep(freq, length) {
-    if (!sound || !audio) return;
+  function beep(freq, length, always = false) {
+    if ((!sound && !always) || !audio) return;
     const tone = audio.createOscillator();
     tone.type = 'square';
     tone.frequency.value = freq;
@@ -151,10 +153,11 @@
   }
 
   // The phone's own voice: works offline. Never used for the secret word.
-  function say(text) {
+  function say(text, always = false) {
     try {
-      if (!readOut || !window.speechSynthesis) return;
-      speechSynthesis.cancel();
+      if ((!readOut && !always) || !window.speechSynthesis) return;
+      // Safari can drop speech that starts right after a cancel, so only cancel when needed.
+      if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
       speechSynthesis.speak(new SpeechSynthesisUtterance(text));
     } catch { /* no voice on this device: the game still runs */ }
   }
@@ -183,6 +186,19 @@
       act(() => { readOut = !readOut; });
       say('Read out on');
     }, 'quiet'),
+    button('🔊 Test sound', () => {
+      unlockAudio();
+      beep(880, 0.3, true);
+      say('Sound check', true);
+      setTimeout(() => {
+        const node = document.getElementById('soundinfo');
+        if (node) {
+          node.textContent = `Beep: ${audio ? audio.state : 'not supported'}. Voice: ${
+            window.speechSynthesis ? 'supported' : 'not supported'}. Heard nothing? Turn silent mode off and volume up.`;
+        }
+      }, 600);
+    }, 'quiet'),
+    el('p', { id: 'soundinfo' }),
   ];
 
   // ---- Game phone: sending to a TV ----
