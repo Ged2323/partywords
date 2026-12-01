@@ -10,6 +10,7 @@
   let known; // word list the save was made with
   let seconds = 30; // turn length
   let sound = true;
+  let readOut = true; // phone says whose turn and where they are
   let audio = null;
   let lastBeep = 0;
   let timer = 0;
@@ -45,6 +46,7 @@
         known = saved.known;
         if (Game.TURN_CHOICES.includes(saved.seconds)) seconds = saved.seconds;
         sound = saved.sound !== false;
+        readOut = saved.readOut !== false;
       }
     } catch { /* unreadable save or storage blocked: start fresh */ }
     Game.updateDecks(decks, words, known);
@@ -57,7 +59,7 @@
     if (newerSave) return;
     try {
       const game = state && { ...state, decks: {} };
-      localStorage.setItem(KEY, JSON.stringify({ v: SAVE_V, decks, names, game, known: words, seconds, sound }));
+      localStorage.setItem(KEY, JSON.stringify({ v: SAVE_V, decks, names, game, known: words, seconds, sound, readOut }));
     } catch { /* storage blocked or full: game still runs */ }
   }
 
@@ -148,6 +150,22 @@
     tone.stop(audio.currentTime + length);
   }
 
+  // The phone's own voice: works offline. Never used for the secret word.
+  function say(text) {
+    try {
+      if (!readOut || !window.speechSynthesis) return;
+      speechSynthesis.cancel();
+      speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+    } catch { /* no voice on this device: the game still runs */ }
+  }
+
+  function announce(screen) {
+    const team = state.teams[state.turn];
+    if (screen === 'win') return say(`${team.name} wins!`);
+    const where = team.pos === 0 ? 'Start' : `Space ${team.pos}`;
+    say(`${team.name}. ${where}. ${Game.categoryAt(team.pos)}.`);
+  }
+
   // Turn length and sound, on both screens that come before a turn.
   const options = () => [
     el('p', {}, 'Turn length'),
@@ -160,6 +178,10 @@
       unlockAudio();
       act(() => { sound = !sound; });
       beep(880, 0.15); // lets players check the volume
+    }, 'quiet'),
+    button(readOut ? '🗣️ Read out on (tap to turn off)' : '🤐 Read out off (tap to turn on)', () => {
+      act(() => { readOut = !readOut; });
+      say('Read out on');
     }, 'quiet'),
   ];
 
@@ -466,6 +488,8 @@
       beep(330, 0.8);
       if (navigator.vibrate) navigator.vibrate(500);
     }
+    // Only after a tap (browsers need one before speaking), never on first load.
+    if (lastScreen && screen !== lastScreen && (screen === 'pass' || screen === 'win')) announce(screen);
     if (screen !== lastScreen) {
       window.scrollTo(0, 0);
       blockTaps(screen === 'review' ? 1000 : 500);
