@@ -1,0 +1,3 @@
+#!/bin/sh
+# Every push to master is a release: block commits whose sw.js VERSION does not match the files.
+exec node test.js

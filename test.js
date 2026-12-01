@@ -60,4 +60,15 @@ assert.strictEqual(new Set(all).size, words.Animals.length);
 Game.answer(long, true, words, 1);
 assert(long.current, 'still has a word after the deck runs out');
 
+// Release check: sw.js VERSION must be the fingerprint of the files it caches.
+const fs = require('fs');
+const crypto = require('crypto');
+const sw = fs.readFileSync(`${__dirname}/sw.js`, 'utf8');
+const files = JSON.parse(sw.match(/const FILES = (\[[^\]]*\])/)[1].replace(/'/g, '"'));
+const version = crypto.createHash('sha256')
+  .update(Buffer.concat(files.map((f) => fs.readFileSync(`${__dirname}/${f}`))))
+  .digest('hex').slice(0, 8);
+assert(sw.includes(`const VERSION = '${version}';`),
+  `Files changed: set  const VERSION = '${version}';  in sw.js`);
+
 console.log('All tests passed');

@@ -9,25 +9,35 @@
   let names = ['', ''];
   let timer = 0;
   let wakeLock = null;
+  const SAVE_V = 1; // changing the save format? bump this AND upgrade older saves in load()
+  let newerSave = false; // saved by a newer release than this code: never overwrite it
+  let reg = null; // service worker registration
+  let updateReady = false;
+  let updating = false;
 
   function load() {
     try {
       const saved = JSON.parse(localStorage.getItem(KEY));
-      if (saved && saved.v === 1) {
+      // Upgrade older saves here, e.g. if (saved.v === 1) { saved.game.x = 0; saved.v = 2; }
+      if (saved && saved.v > SAVE_V) newerSave = true;
+      else if (saved && saved.v === SAVE_V) {
         decks = saved.decks || {};
         state = saved.game;
         names = saved.names || names;
       }
     } catch { /* unreadable save or storage blocked: start fresh */ }
+    // The word list may have changed since this was saved: drop words that are gone.
+    for (const c in decks) decks[c] = (decks[c] || []).filter((w) => (words[c] || []).includes(w));
     // Page was closed mid-turn without pausing: come back paused.
     if (state && state.phase === 'play') Game.pause(state, Date.now());
     if (state) state.decks = decks; // one shared object after JSON round trip
   }
 
   function save() {
+    if (newerSave) return;
     try {
       const game = state && { ...state, decks: {} };
-      localStorage.setItem(KEY, JSON.stringify({ v: 1, decks, names, game }));
+      localStorage.setItem(KEY, JSON.stringify({ v: SAVE_V, decks, names, game }));
     } catch { /* storage blocked or full: game still runs */ }
   }
 
@@ -177,6 +187,34 @@
     ];
   }
 
+  function newerScreen() {
+    return [
+      el('h1', {}, 'Update needed'),
+      el('p', {}, 'This game was saved by a newer version of PartyWords.'),
+      button('Update now', applyUpdate, 'big go'),
+    ];
+  }
+
+  // Switch to the downloaded release. Only offered between turns (see render).
+  function applyUpdate() {
+    updating = true;
+    save();
+    app.replaceChildren(el('h1', {}, 'Updating…')); // nothing left to tap
+    const waiting = reg && reg.waiting;
+    if (waiting) waiting.postMessage('skipWaiting'); // controllerchange then reloads
+    // Already switched by another tab, or the switch failed: reload (worst case, same version).
+    setTimeout(() => location.reload(), waiting ? 3000 : 0);
+  }
+
+  function offerUpdate() {
+    updateReady = true;
+    // Show it now only on screens with no typing in progress; others pick it up on next render.
+    if (!updating && state && !newerSave && (state.phase === 'pass' || state.phase === 'win')) {
+      render();
+      blockTaps(500); // the banner pushes buttons down: don't let a tap land on the wrong one
+    }
+  }
+
   // Keep the screen on during a turn, where the browser allows it.
   async function holdScreen(on) {
     try {
@@ -217,12 +255,17 @@
   let lastWord = null;
   function render() {
     clearInterval(timer);
-    const screen = state ? state.phase : 'setup';
+    const screen = newerSave ? 'newer' : state ? state.phase : 'setup';
     const screens = {
       setup: setupScreen, pass: passScreen, play: playScreen,
-      paused: pausedScreen, review: reviewScreen, win: winScreen,
+      paused: pausedScreen, review: reviewScreen, win: winScreen, newer: newerScreen,
     };
-    app.replaceChildren(...screens[screen]());
+    const kids = screens[screen]();
+    // Between turns only: never during a running or paused turn.
+    if (updateReady && ['setup', 'pass', 'win'].includes(screen)) {
+      kids.unshift(button('New version ready: tap to update. Your game is kept.', applyUpdate, 'update'));
+    }
+    app.replaceChildren(...kids);
     const word = state && state.current;
     if (screen !== lastScreen) {
       window.scrollTo(0, 0);
@@ -245,7 +288,23 @@
     }
   });
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+  if ('serviceWorker' in navigator) {
+    const sw = navigator.serviceWorker;
+    sw.register('sw.js').then((r) => {
+      reg = r;
+      const check = () => { if (r.waiting && sw.controller) offerUpdate(); };
+      check();
+      r.addEventListener('updatefound', () => r.installing.addEventListener('statechange', check));
+      // Home-screen apps resume without reloading, so look for a new release ourselves.
+      const look = () => r.update().catch(() => { /* offline: try later */ });
+      setInterval(look, 60000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
+    }).catch(() => { /* no offline support: game still runs */ });
+    sw.addEventListener('controllerchange', () => {
+      if (updating) location.reload();
+      else offerUpdate(); // another tab switched version; this one reloads between turns
+    });
+  }
 
   fetch('words.json')
     .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })

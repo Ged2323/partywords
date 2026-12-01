@@ -1,13 +1,28 @@
-// Offline support. Bump CACHE on every release, or phones keep the old files.
-const CACHE = 'partywords-v1';
-const FILES = ['./', 'index.html', 'logic.js', 'app.js', 'words.json', 'manifest.json',
+// Offline support. VERSION is the fingerprint of FILES; `node test.js` prints the right value.
+const VERSION = '1957fa57';
+const CACHE = `partywords-${VERSION}`;
+const FILES = ['index.html', 'logic.js', 'app.js', 'words.json', 'manifest.json',
   'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
-  // cache: 'reload' bypasses the browser's HTTP cache so a release is never half old.
-  e.waitUntil(caches.open(CACHE).then((c) =>
-    c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))));
+  e.waitUntil((async () => {
+    // cache: 'reload' skips the phone's HTTP cache. The GitHub Pages CDN can still hand out
+    // a mix of old and new files for a few minutes after a push, so check the fingerprint:
+    // a mixed or broken set fails the install and the phone keeps the version it has.
+    const res = await Promise.all(FILES.map((f) => fetch(f, { cache: 'reload' })));
+    if (!res.every((r) => r.ok)) throw new Error('download failed');
+    const all = await new Blob(await Promise.all(res.map((r) => r.clone().arrayBuffer()))).arrayBuffer();
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', all))]
+      .map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 8);
+    if (hash !== VERSION) throw new Error(`files are ${hash}, sw.js expects ${VERSION}`);
+    const cache = await caches.open(CACHE);
+    await cache.put('./', res[0].clone());
+    await Promise.all(FILES.map((f, i) => cache.put(f, res[i])));
+  })());
 });
+
+// The new version waits until the page asks for it, between turns (see app.js).
+self.addEventListener('message', (e) => { if (e.data === 'skipWaiting') self.skipWaiting(); });
 
 self.addEventListener('activate', (e) => {
   // Only delete our own old caches: other apps may share this web address.
