@@ -1,0 +1,117 @@
+// Game rules. No DOM here, so `node test.js` can exercise everything.
+const Game = (() => {
+  const TURN_MS = 30000;
+  const FINISH = 30;
+  const CATEGORIES = ['Animals', 'Food', 'Places', 'Objects', 'Actions', 'Jobs'];
+
+  const categoryAt = (pos) => CATEGORIES[pos % CATEGORIES.length];
+
+  function shuffle(list) {
+    const a = list.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  // decks carries over from the previous game so words don't repeat too soon.
+  function newGame(names, decks = {}) {
+    return {
+      v: 1,
+      phase: 'pass', // pass | play | paused | review | win
+      teams: names.map((n, i) => ({ name: n.trim() || `Team ${i + 1}`, pos: 0 })),
+      turn: 0,
+      decks,
+      words: [], // this turn: { word, got }
+      current: null,
+      skips: 0,
+      remaining: 0, // ms left while paused
+      endsAt: 0, // clock time the turn ends while playing
+    };
+  }
+
+  function draw(s, words) {
+    const cat = categoryAt(s.teams[s.turn].pos);
+    if (!s.decks[cat] || !s.decks[cat].length) {
+      const seen = new Set(s.words.map((w) => w.word));
+      const unseen = words[cat].filter((w) => !seen.has(w));
+      s.decks[cat] = shuffle(unseen.length ? unseen : words[cat]);
+    }
+    return s.decks[cat].pop();
+  }
+
+  function startTurn(s, words, now) {
+    if (s.phase !== 'pass') return;
+    s.phase = 'play';
+    s.words = [];
+    s.skips = 1;
+    s.endsAt = now + TURN_MS;
+    s.current = draw(s, words);
+  }
+
+  const timeLeft = (s, now) =>
+    s.phase === 'play' ? Math.max(0, s.endsAt - now) : s.remaining;
+
+  function endTurn(s) {
+    if (s.current) s.words.push({ word: s.current, got: false });
+    s.current = null;
+    s.remaining = 0;
+    s.phase = 'review';
+  }
+
+  function tick(s, now) {
+    if (s.phase === 'play' && now >= s.endsAt) endTurn(s);
+  }
+
+  // got = true for "Got it", false for "Skip".
+  function answer(s, got, words, now) {
+    tick(s, now);
+    if (s.phase !== 'play') return;
+    if (!got) {
+      if (s.skips < 1) return;
+      s.skips--;
+    }
+    s.words.push({ word: s.current, got });
+    s.current = draw(s, words);
+  }
+
+  function pause(s, now) {
+    tick(s, now);
+    if (s.phase !== 'play') return;
+    s.remaining = s.endsAt - now;
+    s.phase = 'paused';
+  }
+
+  function resume(s, now) {
+    if (s.phase !== 'paused') return;
+    s.endsAt = now + s.remaining;
+    s.phase = 'play';
+  }
+
+  function toggle(s, i) {
+    if (s.phase === 'review' && s.words[i]) s.words[i].got = !s.words[i].got;
+  }
+
+  const score = (s) => s.words.filter((w) => w.got).length;
+
+  function confirmTurn(s) {
+    if (s.phase !== 'review') return;
+    const team = s.teams[s.turn];
+    team.pos = Math.min(FINISH, team.pos + score(s));
+    s.words = [];
+    if (team.pos >= FINISH) {
+      s.phase = 'win';
+    } else {
+      s.turn = (s.turn + 1) % s.teams.length;
+      s.phase = 'pass';
+    }
+  }
+
+  return {
+    TURN_MS, FINISH, CATEGORIES, categoryAt, newGame, startTurn, timeLeft,
+    tick, answer, pause, resume, toggle, score, confirmTurn,
+  };
+})();
+
+if (typeof module !== 'undefined') module.exports = Game;

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PartyWords</title>
+<meta name="theme-color" content="#1d2b53">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #1d2b53; color: #fff;
+    font: 18px/1.4 system-ui, sans-serif; touch-action: manipulation;
+    -webkit-user-select: none; user-select: none;
+  }
+  main {
+    max-width: 480px; margin: 0 auto;
+    padding: calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; gap: 14px; text-align: center;
+  }
+  h1, h2, p { margin: 0; overflow-wrap: anywhere; }
+  button, input { font: inherit; border-radius: 14px; border: 0; padding: 14px; width: 100%; }
+  input { color: #111; background: #fff; -webkit-user-select: text; user-select: text; }
+  button { background: #fff; color: #1d2b53; font-weight: 700; cursor: pointer; }
+  button:disabled { opacity: .4; }
+  button.big { font-size: 28px; padding: 22px; }
+  button.go { background: #4ade80; color: #06280f; }
+  button.quiet { background: transparent; color: #fff; border: 2px solid #ffffff66; }
+  .word { font-size: clamp(28px, 11vw, 44px);font-weight: 800; padding: 40px 8px; background: #fff; color: #111; border-radius: 20px; }
+  .timer { font-size: 64px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .low { color: #ff8a8a; }
+  .row { display: flex; gap: 10px; }
+  .cat { border-radius: 999px; padding: 8px; color: #111; font-weight: 700; }
+  .board { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+  .space {
+    aspect-ratio: 1; border-radius: 10px; color: #111; font-size: 12px; font-weight: 700;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0;
+  }
+  .tokens { display: flex; flex-wrap: wrap; justify-content: center; gap: 1px; }
+  .token {
+    display: inline-block; width: 20px; height: 20px; border-radius: 50%; background: #111; color: #fff;
+    border: 2px solid #fff; font-size: 11px; line-height: 16px; text-align: center;
+  }
+  .legend { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; font-size: 14px; }
+  .teams { list-style: none; margin: 0; padding: 0; text-align: left; }
+  .Animals { background: #fdba74; } .Food { background: #fca5a5; } .Places { background: #86efac; }
+  .Objects { background: #93c5fd; } .Actions { background: #fde047; } .Jobs { background: #d8b4fe; }
+  .got { background: #4ade80; } .missed { background: #cbd5e1; }
+</style>
+</head>
+<body>
+<main id="app"><noscript>PartyWords needs JavaScript.</noscript></main>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

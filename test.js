@@ -1,0 +1,63 @@
+// Run: node test.js
+const assert = require('assert');
+const Game = require('./logic.js');
+const words = require('./words.json');
+
+for (const cat of Game.CATEGORIES) {
+  assert(words[cat].length >= 50, `${cat} needs 50 words`);
+  assert.strictEqual(new Set(words[cat]).size, words[cat].length, `${cat} has duplicates`);
+}
+
+const s = Game.newGame(['  Reds ', '']);
+assert.deepStrictEqual(s.teams.map((t) => t.name), ['Reds', 'Team 2']);
+
+Game.startTurn(s, words, 0);
+assert(words.Animals.includes(s.current));
+Game.answer(s, true, words, 1000);
+Game.answer(s, false, words, 2000);
+const afterSkip = s.current;
+Game.answer(s, false, words, 3000); // second skip refused
+assert.strictEqual(s.current, afterSkip);
+assert.strictEqual(s.words.length, 2);
+
+Game.pause(s, 10000);
+assert.strictEqual(s.remaining, 20000);
+Game.tick(s, 999999); // paused turns never expire
+Game.answer(s, true, words, 999999);
+assert.strictEqual(s.phase, 'paused');
+Game.resume(s, 100000);
+assert.strictEqual(Game.timeLeft(s, 105000), 15000);
+
+Game.answer(s, true, words, 120000); // exactly at the buzzer: too late
+assert.strictEqual(s.phase, 'review');
+assert.strictEqual(Game.score(s), 1);
+assert.strictEqual(s.words.length, 3);
+Game.toggle(s, 2);
+assert.strictEqual(Game.score(s), 2);
+Game.confirmTurn(s);
+Game.confirmTurn(s); // double tap does nothing
+assert.strictEqual(s.teams[0].pos, 2);
+assert.strictEqual(s.turn, 1);
+assert.strictEqual(s.phase, 'pass');
+
+// Finishing clamps to 30 and ends the game with the right winner.
+s.teams[1].pos = 29;
+Game.startTurn(s, words, 0);
+Game.answer(s, true, words, 1);
+Game.answer(s, true, words, 2);
+Game.tick(s, Game.TURN_MS);
+Game.confirmTurn(s);
+assert.strictEqual(s.phase, 'win');
+assert.strictEqual(s.turn, 1);
+assert.strictEqual(s.teams[1].pos, Game.FINISH);
+
+// A very long turn runs through the whole category and reshuffles safely.
+const long = Game.newGame(['a', 'b']);
+Game.startTurn(long, words, 0);
+for (let i = 0; i < words.Animals.length - 1; i++) Game.answer(long, true, words, 1);
+const all = [...long.words.map((w) => w.word), long.current];
+assert.strictEqual(new Set(all).size, words.Animals.length);
+Game.answer(long, true, words, 1);
+assert(long.current, 'still has a word after the deck runs out');
+
+console.log('All tests passed');
