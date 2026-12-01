@@ -123,9 +123,33 @@ const Game = (() => {
     }
   }
 
+  // What the TV may know about the game. Never includes a word.
+  function tvView(s, now) {
+    if (!s) return { phase: 'setup', teams: [], turn: 0, left: 0, got: 0 };
+    return {
+      phase: s.phase,
+      teams: s.teams.map(({ name, pos }) => ({ name, pos })),
+      turn: s.turn,
+      left: timeLeft(s, now),
+      got: score(s),
+    };
+  }
+
+  // The TV checks what arrives over the network before showing it.
+  function validView(v) {
+    return Boolean(v) && ['setup', 'pass', 'play', 'paused', 'review', 'win'].includes(v.phase)
+      && Array.isArray(v.teams) && v.teams.length <= 4
+      && v.teams.every((t) => t && typeof t.name === 'string' && t.name.length <= 20
+        && Number.isInteger(t.pos) && t.pos >= 0 && t.pos <= FINISH)
+      && (v.phase === 'setup' || Boolean(v.teams[v.turn]))
+      && Number.isFinite(v.left) && v.left >= 0 && v.left <= TURN_MS
+      && Number.isInteger(v.got) && v.got >= 0;
+  }
+
   return {
     TURN_MS, FINISH, CATEGORIES, categoryAt, newGame, startTurn, timeLeft,
     tick, answer, pause, resume, toggle, score, confirmTurn, updateDecks,
+    tvView, validView,
   };
 })();
 

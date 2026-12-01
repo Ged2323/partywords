@@ -72,6 +72,26 @@ for (const known of [undefined, { Animals: first }]) {
   assert.deepStrictEqual(decks.Animals, again);
 }
 
+// The TV never receives a word, and rejects junk.
+const tv = Game.newGame(['Reds', 'Blues']);
+assert(Game.validView(Game.tvView(null, 0)));
+Game.startTurn(tv, words, 0);
+Game.answer(tv, true, words, 1);
+for (const step of [() => {}, () => Game.pause(tv, 2), () => Game.resume(tv, 3), () => Game.tick(tv, 1e6)]) {
+  step();
+  const view = Game.tvView(tv, 4);
+  assert(Game.validView(view), `valid in ${view.phase}`);
+  const sent = JSON.stringify(view);
+  for (const w of [...tv.words.map((x) => x.word), tv.current].filter(Boolean)) {
+    assert(!sent.includes(w), `word leaked in ${view.phase}`);
+  }
+}
+const ok = Game.tvView(tv, 4);
+for (const bad of [null, 'ok', {}, { ...ok, phase: 'x' }, { ...ok, turn: 9 },
+  { ...ok, teams: [{ name: 1, pos: 0 }] }, { ...ok, teams: [{ name: 'a', pos: 99 }] }, { ...ok, left: NaN }]) {
+  assert(!Game.validView(bad), `accepted ${JSON.stringify(bad)}`);
+}
+
 // Release check: sw.js VERSION must be the fingerprint of the files it caches.
 const fs = require('fs');
 const crypto = require('crypto');

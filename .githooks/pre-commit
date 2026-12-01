@@ -1,3 +1,6 @@
 #!/bin/sh
 # Every push to master is a release: block commits whose sw.js VERSION does not match the files.
+# A release file left out of the commit would break first-time visitors.
+git ls-files --error-unmatch index.html logic.js link.js peerjs.min.js app.js words.json manifest.json \
+  icon-180.png icon-512.png sw.js >/dev/null || { echo "release file not tracked"; exit 1; }
 exec node test.js

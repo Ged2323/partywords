@@ -15,6 +15,19 @@
   let reg = null; // service worker registration
   let updateReady = false;
   let updating = false;
+  const TV_KEY = 'partywords.tv'; // set when this screen is the TV: its code
+  const LINK_KEY = 'partywords.tvlink'; // set on the game phone: the TV's code
+  let tvHost = null;
+  let tvShown = '';
+  let link = null;
+
+  const get = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+  function put(key, value) {
+    try {
+      if (value) localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
+    } catch { /* storage blocked: the link just won't survive a reload */ }
+  }
 
   function load() {
     try {
@@ -67,14 +80,14 @@
 
   const catPill = (cat) => el('p', { class: `cat ${cat}` }, `${ICONS[cat]} ${cat}`);
 
-  function board() {
+  function board(teams = state.teams) {
     const grid = el('div', { class: 'board' });
     for (let i = 0; i <= Game.FINISH; i++) {
       const cat = Game.categoryAt(i);
       const row = Math.floor(i / 6);
       const col = row % 2 ? 5 - (i % 6) : i % 6; // snake path
       const label = i === 0 ? 'Start' : i === Game.FINISH ? '🏁' : String(i);
-      const here = state.teams.map((t, n) => (t.pos === i ? token(n) : null));
+      const here = teams.map((t, n) => (t.pos === i ? token(n) : null));
       const space = el('div', { class: `space ${cat}`, title: cat },
         el('span', {}, `${ICONS[cat]} ${label}`),
         el('span', { class: 'tokens' }, ...here));
@@ -88,8 +101,8 @@
   const legend = () => el('div', { class: 'legend' },
     ...Game.CATEGORIES.map((c) => el('span', { class: `cat ${c}` }, `${ICONS[c]} ${c}`)));
 
-  const standings = () => el('ul', { class: 'teams' },
-    ...state.teams.map((t, i) =>
+  const standings = (teams = state.teams) => el('ul', { class: 'teams' },
+    ...teams.map((t, i) =>
       el('li', {}, token(i), ` ${t.name}: space ${t.pos} of ${Game.FINISH}`)));
 
   // Two taps instead of a browser dialog.
@@ -108,6 +121,130 @@
     return b;
   }
 
+  // ---- Game phone: sending to a TV ----
+
+  const linkText = () => (link.live()
+    ? `TV ${link.code}: connected ✓`
+    : `TV ${link.code}: connecting… Check the number, and that both are online.`);
+
+  function showLink() {
+    const node = document.getElementById('tvstatus');
+    if (node && link) node.textContent = linkText();
+  }
+
+  function startLink(code) {
+    if (link) link.stop();
+    put(LINK_KEY, code);
+    link = Link.join(code, () => Game.tvView(newerSave ? null : state, Date.now()), showLink);
+  }
+
+  function stopLink() {
+    if (link) link.stop();
+    link = null;
+    put(LINK_KEY, null);
+  }
+
+  function tvPanel() {
+    const box = el('div', { class: 'tvpanel' });
+    function draw(typing) {
+      if (link) {
+        box.replaceChildren(
+          el('p', { id: 'tvstatus' }, linkText()),
+          button('Disconnect TV', () => { stopLink(); draw(); }, 'quiet'));
+      } else if (typing) {
+        const input = el('input', {
+          inputMode: 'numeric', maxLength: 4, autocomplete: 'off',
+          placeholder: '4 numbers from the TV', ariaLabel: '4 numbers from the TV',
+        });
+        const form = el('form', {
+          onsubmit: (e) => {
+            e.preventDefault();
+            const code = input.value.trim();
+            if (!/^\d{4}$/.test(code)) { input.value = ''; input.placeholder = 'Type all 4 numbers'; return; }
+            startLink(code);
+            draw();
+          },
+        }, input, el('button', { type: 'submit' }, 'Connect'));
+        box.replaceChildren(form);
+        input.focus();
+      } else {
+        box.replaceChildren(button('📺 Connect a TV', () => draw(true), 'quiet'));
+      }
+    }
+    draw();
+    return box;
+  }
+
+  // ---- TV screen ----
+
+  function startTv(code) {
+    stopLink();
+    put(TV_KEY, code);
+    tvHost = Link.host(code, (next) => put(TV_KEY, next));
+    clearInterval(timer);
+    document.body.classList.add('tv');
+    app.style.pointerEvents = '';
+    setInterval(drawTv, 250);
+    drawTv();
+  }
+
+  function exitTv() {
+    put(TV_KEY, null);
+    location.reload();
+  }
+
+  function tvInfo(view, secs) {
+    if (view.phase === 'setup') {
+      return [el('h1', {}, 'PartyWords'), el('p', {}, 'Set up the teams on the phone.')];
+    }
+    const team = view.teams[view.turn];
+    const name = el('h1', {}, token(view.turn), ` ${team.name}`);
+    const cat = catPill(Game.categoryAt(team.pos));
+    const screens = {
+      pass: () => [el('h2', {}, 'Next up'), name, cat],
+      play: () => [el('div', { class: secs <= 5 ? 'timer low' : 'timer' }, String(secs)),
+        name, cat, el('h2', {}, `${view.got} got so far`)],
+      paused: () => [el('h1', {}, 'Paused'), el('p', {}, `${secs} seconds left`), name],
+      review: () => [el('h1', {}, 'Time’s up!'), name, el('h2', {}, `${view.got} got`)],
+      win: () => [el('h1', {}, '🏆'), el('h1', {}, `${team.name} wins!`)],
+    };
+    return [...screens[view.phase](), standings(view.teams), legend()];
+  }
+
+  function drawTv() {
+    holdScreen(!document.hidden); // a TV screen should not go to sleep
+    if (updating) return;
+    const { code, ready, live, view, at } = tvHost.info();
+    // Nobody reads secrets here, so a new release installs itself between turns.
+    if (updateReady && (!view || view.phase !== 'play')) return applyUpdate();
+    let left = view ? view.left : 0;
+    if (view && view.phase === 'play') left = Math.max(0, left - (Date.now() - at));
+    const secs = Math.ceil(left / 1000);
+    const shown = JSON.stringify([code, ready, live, view && { ...view, left: 0 }, secs]);
+    if (shown === tvShown) return;
+    tvShown = shown;
+    const exit = button('Stop using as TV', exitTv, 'quiet small');
+    if (!view) {
+      app.replaceChildren(
+        el('h1', {}, 'PartyWords TV'),
+        el('p', {}, 'On the game phone, tap “Connect a TV” and type:'),
+        el('div', { class: 'code' }, code),
+        el('p', {}, ready ? 'Waiting for the phone…' : 'Getting ready… this screen needs internet.'),
+        exit);
+      return;
+    }
+    const info = el('div', { class: 'tvinfo' },
+      ...tvInfo(view, secs),
+      live ? null : el('p', { class: 'cat Actions' }, 'Phone not connected. Wake it and open PartyWords.'),
+      el('p', {}, `TV code ${code}`),
+      exit);
+    app.replaceChildren(view.teams.length
+      ? el('div', { class: 'tvgrid' }, board(view.teams), info)
+      : info);
+  }
+
+  // ---- Game screens ----
+
   function setupScreen() {
     const inputs = names.map((name, i) => el('input', {
       value: name,
@@ -124,6 +261,9 @@
         names.length < 4 ? button('+ Add team', () => act(() => names.push('')), 'quiet') : null,
         names.length > 2 ? button('− Remove team', () => act(() => names.pop()), 'quiet') : null),
       button('Start game', () => act(() => { state = Game.newGame(names, decks); }), 'big go'),
+      tvPanel(),
+      el('p', {}, 'On the laptop or tablet plugged into the TV:'),
+      button('This screen is the TV', () => startTv(Link.newCode()), 'quiet'),
     ];
   }
 
@@ -135,6 +275,7 @@
       catPill(Game.categoryAt(team.pos)),
       el('p', {}, 'Only the describer looks at the screen. 30 seconds.'),
       button('Start turn', () => act(() => Game.startTurn(state, words, Date.now())), 'big go'),
+      tvPanel(),
       board(),
       legend(),
       standings(),
@@ -255,6 +396,7 @@
   let lastScreen = '';
   let lastWord = null;
   function render() {
+    if (tvHost) return; // the TV screen draws itself
     clearInterval(timer);
     const screen = newerSave ? 'newer' : state ? state.phase : 'setup';
     const screens = {
@@ -281,12 +423,14 @@
       showTime();
       timer = setInterval(onTick, 200);
     }
+    if (link) link.send();
   }
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && state && state.phase === 'play') {
       act(() => Game.pause(state, Date.now()));
     }
+    if (!document.hidden && link) link.wake();
   });
 
   if ('serviceWorker' in navigator) {
@@ -309,7 +453,15 @@
 
   fetch('words.json')
     .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
-    .then((json) => { words = json; load(); render(); })
+    .then((json) => {
+      words = json;
+      load();
+      try {
+        if (get(TV_KEY)) return startTv(get(TV_KEY));
+        if (get(LINK_KEY)) startLink(get(LINK_KEY));
+      } catch { stopLink(); put(TV_KEY, null); } // never let the TV link stop the game
+      render();
+    })
     .catch(() => {
       app.replaceChildren(
         el('p', {}, 'Could not load the words. Connect to the internet once, then try again.'),

@@ -9,7 +9,8 @@ const path = require('path');
 const { chromium } = require('playwright');
 
 // Two releases built from this folder: A as-is, B with a visible change and one word removed.
-const FILES = ['index.html', 'logic.js', 'app.js', 'words.json', 'manifest.json', 'icon-180.png', 'icon-512.png'];
+const FILES = ['index.html', 'logic.js', 'link.js', 'peerjs.min.js', 'app.js', 'words.json', 'manifest.json',
+  'icon-180.png', 'icon-512.png'];
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-'));
 function release(name, edit) {
   const dir = path.join(tmp, name);
