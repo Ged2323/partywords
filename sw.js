@@ -1,5 +1,5 @@
 // Offline support. VERSION is the fingerprint of FILES; `node test.js` prints the right value.
-const VERSION = '1957fa57';
+const VERSION = '9e2883af';
 const CACHE = `partywords-${VERSION}`;
 const FILES = ['index.html', 'logic.js', 'app.js', 'words.json', 'manifest.json',
   'icon-180.png', 'icon-512.png'];

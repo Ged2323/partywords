@@ -15,6 +15,21 @@ const Game = (() => {
     return a;
   }
 
+  // List sizes in the first release, for saves made before the word list was recorded.
+  const FIRST_COUNTS = { Animals: 52, Food: 52, Places: 52, Objects: 51, Actions: 52, Jobs: 52 };
+
+  // After a release changes the word list: drop removed words from half-used decks and
+  // shuffle added ones in. known = the word list the save was made with.
+  function updateDecks(decks, words, known) {
+    for (const cat in decks) {
+      const list = words[cat] || [];
+      const old = new Set(known ? known[cat] : list.slice(0, FIRST_COUNTS[cat]));
+      const kept = decks[cat].filter((w) => list.includes(w));
+      const added = list.filter((w) => !old.has(w) && !kept.includes(w));
+      decks[cat] = added.length ? shuffle(kept.concat(added)) : kept;
+    }
+  }
+
   // decks carries over from the previous game so words don't repeat too soon.
   function newGame(names, decks = {}) {
     return {
@@ -110,7 +125,7 @@ const Game = (() => {
 
   return {
     TURN_MS, FINISH, CATEGORIES, categoryAt, newGame, startTurn, timeLeft,
-    tick, answer, pause, resume, toggle, score, confirmTurn,
+    tick, answer, pause, resume, toggle, score, confirmTurn, updateDecks,
   };
 })();
 

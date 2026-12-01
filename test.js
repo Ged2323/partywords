@@ -4,7 +4,7 @@ const Game = require('./logic.js');
 const words = require('./words.json');
 
 for (const cat of Game.CATEGORIES) {
-  assert(words[cat].length >= 50, `${cat} needs 50 words`);
+  assert(words[cat].length >= 100, `${cat} needs 100 words`);
   assert.strictEqual(new Set(words[cat]).size, words[cat].length, `${cat} has duplicates`);
 }
 
@@ -59,6 +59,18 @@ const all = [...long.words.map((w) => w.word), long.current];
 assert.strictEqual(new Set(all).size, words.Animals.length);
 Game.answer(long, true, words, 1);
 assert(long.current, 'still has a word after the deck runs out');
+
+// A release that adds words shuffles them into half-used decks without reviving used ones.
+const first = words.Animals.slice(0, 52);
+for (const known of [undefined, { Animals: first }]) {
+  const decks = { Animals: first.slice(0, 3) };
+  Game.updateDecks(decks, words, known);
+  assert.deepStrictEqual(decks.Animals.slice().sort(),
+    [...first.slice(0, 3), ...words.Animals.slice(52)].sort());
+  const again = decks.Animals.slice();
+  Game.updateDecks(decks, words, words); // same list: nothing changes
+  assert.deepStrictEqual(decks.Animals, again);
+}
 
 // Release check: sw.js VERSION must be the fingerprint of the files it caches.
 const fs = require('fs');

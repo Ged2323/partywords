@@ -7,6 +7,7 @@
   let state = null; // null = setup screen
   let decks = {};
   let names = ['', ''];
+  let known; // word list the save was made with
   let timer = 0;
   let wakeLock = null;
   const SAVE_V = 1; // changing the save format? bump this AND upgrade older saves in load()
@@ -24,10 +25,10 @@
         decks = saved.decks || {};
         state = saved.game;
         names = saved.names || names;
+        known = saved.known;
       }
     } catch { /* unreadable save or storage blocked: start fresh */ }
-    // The word list may have changed since this was saved: drop words that are gone.
-    for (const c in decks) decks[c] = (decks[c] || []).filter((w) => (words[c] || []).includes(w));
+    Game.updateDecks(decks, words, known);
     // Page was closed mid-turn without pausing: come back paused.
     if (state && state.phase === 'play') Game.pause(state, Date.now());
     if (state) state.decks = decks; // one shared object after JSON round trip
@@ -37,7 +38,7 @@
     if (newerSave) return;
     try {
       const game = state && { ...state, decks: {} };
-      localStorage.setItem(KEY, JSON.stringify({ v: SAVE_V, decks, names, game }));
+      localStorage.setItem(KEY, JSON.stringify({ v: SAVE_V, decks, names, game, known: words }));
     } catch { /* storage blocked or full: game still runs */ }
   }
 
